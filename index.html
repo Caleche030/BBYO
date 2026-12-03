@@ -1269,6 +1269,7 @@ function revKRW(game, m) {
 function fmtEok(n) { const e = n / 1e8; return e >= 100 ? Math.round(e).toLocaleString() : e.toFixed(1); }
 function fmtKRW(n) { return `${fmtEok(n)}억원`; }
 function mLabel(m, withYear) { const [y, mo] = m.split('-'); return withYear ? `${y.slice(2)}.${+mo}월` : `${+mo}월`; }
+function nextMonth(m) { const [y, mo] = m.split('-').map(Number); return mo === 12 ? `${y + 1}-01` : `${y}-${String(mo + 1).padStart(2, '0')}`; }
 function prevMonth(m) { const [y, mo] = m.split('-').map(Number); return mo === 1 ? `${y - 1}-12` : `${y}-${String(mo - 1).padStart(2, '0')}`; }
 function chgTag(cur, prev) {
   if (cur == null || !prev) return '<span style="color:var(--text3);">-</span>';
@@ -1293,7 +1294,8 @@ function revQuarters() {
 }
 // 게임별 12개월 구간 (최신순)
 function revYearWindows(game) {
-  const ms = Object.keys(REVENUE.games[game] || {}).sort(), out = [];
+  const ks = Object.keys(REVENUE.games[game] || {}).sort(), out = [], ms = [];
+  if (ks.length) for (let m = ks[0]; m <= ks[ks.length - 1]; m = nextMonth(m)) ms.push(m);
   for (let end = ms.length; end > 0; end -= 12) out.push(ms.slice(Math.max(0, end - 12), end));
   return out;
 }
@@ -1382,10 +1384,11 @@ function renderRevAll() {
   if (!qs.length) return '';
   revPage = Math.min(revPage, qs.length - 1);
   const q = qs[revPage], months = q.months;
-  const vals = REV_ORDER.flatMap(n => months.map(m => revKRW(n, m) || 0));
+  const games = REV_ORDER.filter(n => months.some(m => revKRW(n, m) != null));
+  const vals = games.flatMap(n => months.map(m => revKRW(n, m) || 0));
   const max = Math.max(...vals, 1);
   const groups = months.map(m => `<div class="rev-group">
-      <div class="rev-group-bars">${REV_ORDER.map(n => {
+      <div class="rev-group-bars">${games.map(n => {
         const v = revKRW(n, m), c = REV_GAMES[n];
         return `<div class="rev-col" data-rg="${n}" data-rm="${m}">
           <span class="rev-val">${v == null ? '' : Math.round(v / 1e8)}</span>
@@ -1394,19 +1397,20 @@ function renderRevAll() {
       }).join('')}</div>
       <span class="rev-mon">${mLabel(m)}</span>
     </div>`).join('');
-  const legend = REV_ORDER.map(n => `<span class="rev-legend"><i style="background:${REV_GAMES[n].a};"></i>${n}</span>`).join('');
+  const legend = games.map(n => `<span class="rev-legend"><i style="background:${REV_GAMES[n].a};"></i>${n}</span>`).join('');
   const table = `<table class="rev-table">
     <thead><tr><th>게임</th>${months.map(m => `<th>${mLabel(m)}</th>`).join('')}<th>분기 합계</th></tr></thead>
-    <tbody>${REV_ORDER.map(n => {
+    <tbody>${games.map(n => {
       const c = REV_GAMES[n];
       const cells = months.map(m => {
         const v = revKRW(n, m);
         return `<td data-rg="${n}" data-rm="${m}">${v == null ? '-' : `<b>${fmtEok(v)}</b><br><small>${chgTag(v, revKRW(n, prevMonth(m)))}</small>`}</td>`;
       }).join('');
       const sum = months.reduce((t, m) => t + (revKRW(n, m) || 0), 0);
+      const have = months.filter(m => revKRW(n, m) != null).length;
       return `<tr>
         <td><a class="rev-game-link" onclick="setRevGame('${n}')"><img src="${c.icon}" class="tab-icon" onerror="this.style.display='none'"><span style="color:${c.a};font-weight:600;">${n}</span></a></td>
-        ${cells}<td>${fmtEok(sum)}</td>
+        ${cells}<td>${fmtEok(sum)}${have < months.length ? `<br><small style="color:var(--text3);">${have}개월 합</small>` : ''}</td>
       </tr>`;
     }).join('')}</tbody>
   </table>`;
@@ -1421,15 +1425,19 @@ function renderRevGame(name) {
   if (!wins.length) return `<div style="text-align:center;padding:20px 0;color:var(--text2);font-size:13px;">데이터가 없어요.</div>`;
   revPage = Math.min(revPage, wins.length - 1);
   const months = wins[revPage];
-  const vals = months.map(m => revKRW(name, m)), max = Math.max(...vals);
-  const last = months.length - 1, avg = vals.reduce((a, b) => a + b, 0) / vals.length;
-  const best = vals.indexOf(max);
+  const vals = months.map(m => revKRW(name, m)), ok = vals.filter(v => v != null), max = Math.max(...ok);
+  const last = months.length - 1, avg = ok.reduce((a, b) => a + b, 0) / ok.length;
+  const best = vals.indexOf(max), gaps = vals.length - ok.length;
   const stats = `<div class="r-stats" style="--gm:${c.m};margin-bottom:16px;">
     <div class="r-stat"><p class="r-num" style="color:${c.a};">${fmtEok(vals[last])}억</p><p class="r-lbl">${mLabel(months[last], true)} · ${chgTag(vals[last], revKRW(name, prevMonth(months[last])))}</p></div>
-    <div class="r-stat"><p class="r-num" style="color:${c.a};">${fmtEok(avg)}억</p><p class="r-lbl">${months.length}개월 평균</p></div>
+    <div class="r-stat"><p class="r-num" style="color:${c.a};">${fmtEok(avg)}억</p><p class="r-lbl">${ok.length}개월 평균${gaps ? ` (자료 없는 ${gaps}개월 제외)` : ''}</p></div>
     <div class="r-stat"><p class="r-num" style="color:${c.a};">${fmtEok(max)}억</p><p class="r-lbl">최고 · ${mLabel(months[best], true)}</p></div>
   </div>`;
-  const bars = months.map((m, i) => `<div class="rev-col" data-rg="${name}" data-rm="${m}">
+  const bars = months.map((m, i) => vals[i] == null ? `<div class="rev-col" data-rg="${name}" data-rm="${m}" title="자료 없음">
+      <span class="rev-val" style="color:var(--text3);">-</span>
+      <div class="rev-bar" style="height:0;"></div>
+      <span class="rev-mon">${mLabel(m)}</span>
+    </div>` : `<div class="rev-col" data-rg="${name}" data-rm="${m}">
       <span class="rev-val" style="${i === best ? `color:${c.a};font-weight:600;` : ''}">${Math.round(vals[i] / 1e8)}</span>
       <div class="rev-bar" style="height:${Math.max(2, vals[i] / max * 100)}%;background:${c.a};opacity:${i === last ? 1 : 0.4};"></div>
       <span class="rev-mon">${mLabel(m)}</span>
