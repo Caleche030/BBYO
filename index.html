@@ -535,8 +535,16 @@ const REGION_MAP = {
   wuwa:     { '1':'금주 · 검은 해안', '2':'리나시타', '3':'라하이로이', '3.5':'몽주' },
 };
 
+// 픽업이 실제로 바뀌는 시각(한국시간)과 시작일 → 후반 시작일 간격(일). 시트 '후반 시작일' 칸에 날짜가 있으면 그 날짜 우선
+const SWITCH = {
+  '원신':     { ver: 12, half: 19, gap: 20 },
+  '스타레일': { ver: 12, half: 13, gap: 21 },
+  '명조':     { ver: 12, half: 11, gap: 21 },
+};
+
 // ── 유틸 ──────────────────────────────────────────────
-const TODAY = new Date();
+const NOW = new Date();      // 진행 상태 판단용(교체 시각까지 비교)
+const TODAY = new Date(NOW); // 날짜 표시·일수 계산용
 TODAY.setHours(0,0,0,0);
 
 function pd(s) {
@@ -552,13 +560,22 @@ function fmt(d) { if (!d) return '?'; return `${d.getMonth()+1}/${String(d.getDa
 function dLeft(d) { return Math.max(0, Math.ceil((d - TODAY) / 86400000)); }
 function sp(s) { return s ? s.split(/[\/,]/).map(n => n.trim()).filter(Boolean) : []; }
 
+const atKST = (d, h) => new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), h - 9));
+// 버전의 날짜(s·mid·e, next = 종료일 다음 날)와 실제 교체 시각(sAt·midAt·eAt). 종료일 당일도 진행 중
+function spans(v) {
+  const s = pd(v.s), e = pd(v.e), w = SWITCH[v.g];
+  const mid = pd(v.h) || addDays(s, w.gap), next = addDays(e, 1);
+  return { s, e, mid, next, w, sAt: atKST(s, w.ver), midAt: atKST(mid, w.half), eAt: atKST(next, w.ver) };
+}
+// 교체일 d, 교체 시각 h
+const cdText = (d, h) => dLeft(d) > 0 ? `종료까지 ${dLeft(d)}일` : `오늘 ${h}시 교체`;
+
 function getPhase(v) {
-  const s = pd(v.s), e = pd(v.e);
-  if (!s || !e) return { st: 'unknown' };
-  const mid = addDays(s, 21);
-  if (TODAY < s) return { st: 'future', mid };
-  if (TODAY >= e) return { st: 'past', mid };
-  return { st: 'current', half: TODAY < mid ? '전반' : '후반', mid, end: e };
+  if (!pd(v.s) || !pd(v.e)) return { st: 'unknown' };
+  const t = spans(v);
+  if (NOW < t.sAt) return { st: 'future', t };
+  if (NOW >= t.eAt) return { st: 'past', t };
+  return { st: 'current', half: NOW < t.midAt ? '전반' : '후반', t };
 }
 
 // ── CSV 파싱 ──────────────────────────────────────────
@@ -590,7 +607,7 @@ function buildGameData(rows) {
   let curGame = null;
 
   rows.forEach(row => {
-    const [g, ver, s, e, fn, fr, hn, hr, memo] = row;
+    const [g, ver, s, e, fn, fr, hn, hr, memo, h] = row;
     // 헤더 행 스킵
     if (ver === '버전' || ver === '시작 날짜') return;
     // 게임명 행 (GAME_CONFIG에 없는 게임은 블록 전체 무시)
@@ -601,12 +618,14 @@ function buildGameData(rows) {
 
     if (!games[curGame]) games[curGame] = [];
     games[curGame].push({
+      g: curGame,
       v: ver,
       s: s.replace(/\./g, '/'),
       e: e ? e.replace(/\./g, '/') : '',
       fn: fn || '', fr: fr || '',
       hn: hn || '', hr: hr || '',
-      memo: memo || ''
+      memo: memo || '',
+      h: h || ''          // 후반 시작일(비우면 SWITCH.gap)
     });
   });
   return games;
@@ -670,10 +689,10 @@ function phSection(g, title, isActive, countdown, fnA, frA) {
 function renderVersionCard(gameName, v, showNext, nxt) {
   const c = GAME_CONFIG[gameName];
   const info = getPhase(v);
-  const s = pd(v.s), e = pd(v.e), mid = info.mid || (s ? addDays(s, 21) : null);
+  const s = pd(v.s), e = pd(v.e), t = info.t;
   const fnA = sp(v.fn), frA = sp(v.fr), hnA = sp(v.hn), hrA = sp(v.hr);
-  const f1cd = info.st === 'current' && info.half === '전반' ? `종료까지 ${dLeft(mid)}일` : '';
-  const f2cd = info.st === 'current' && info.half === '후반' ? `종료까지 ${dLeft(e)}일` : '';
+  const f1cd = info.st === 'current' && info.half === '전반' ? cdText(t.mid, t.w.half) : '';
+  const f2cd = info.st === 'current' && info.half === '후반' ? cdText(t.next, t.w.ver) : '';
 
   let nxtHtml = '';
   if (showNext && nxt) {
@@ -706,7 +725,7 @@ function tlCard(v, gameName) {
   const c = GAME_CONFIG[gameName];
   const info = getPhase(v);
   const isCur = info.st === 'current', isFut = info.st === 'future', isPast = info.st === 'past';
-  const s = pd(v.s), e = pd(v.e), mid = info.mid || (s ? addDays(s, 21) : null);
+  const s = pd(v.s), e = pd(v.e), t = info.t;
   const fnA = sp(v.fn), frA = sp(v.fr), hnA = sp(v.hn), hrA = sp(v.hr);
   const hasAny = fnA.length || frA.length || hnA.length || hrA.length;
   const dotSz = isCur ? 16 : 10;
@@ -714,8 +733,8 @@ function tlCard(v, gameName) {
   const dotBrd = isCur ? 'none' : `1.5px solid ${isFut ? c.m : '#ccc'}`;
   const verClr = isCur ? c.a : (isPast ? 'var(--text2)' : 'var(--text)');
 
-  const f1cd = isCur && info.half === '전반' ? `종료까지 ${dLeft(mid)}일` : '';
-  const f2cd = isCur && info.half === '후반' ? `종료까지 ${dLeft(e)}일` : '';
+  const f1cd = isCur && info.half === '전반' ? cdText(t.mid, t.w.half) : '';
+  const f2cd = isCur && info.half === '후반' ? cdText(t.next, t.w.ver) : '';
 
   let ch = '';
   if (isCur || hasAny) {
@@ -790,15 +809,15 @@ function allChars(gameData) {
 function rerunHistory(gameData, key) {
   const hist = [];
   gameData.forEach((v, idx) => {
-    const s = pd(v.s), e = pd(v.e);
-    if (!s || !e) return;
-    const mid = addDays(s, 21);
-    [['전반', s, mid, v.fn, v.fr], ['후반', mid, e, v.hn, v.hr]].forEach(([half, hs, he, fn, fr]) => {
+    if (!pd(v.s) || !pd(v.e)) return;
+    const t = spans(v);
+    [['전반', t.s, t.mid, t.sAt, t.midAt, t.mid, t.w.half, v.fn, v.fr],
+     ['후반', t.mid, t.e, t.midAt, t.eAt, t.next, t.w.ver, v.hn, v.hr]].forEach(([half, hs, he, hsAt, heAt, sw, swH, fn, fr]) => {
       [['신규', fn], ['복각', fr]].forEach(([type, col]) => {
         const hit = sp(col).find(n => charKey(n) === key);
         if (!hit) return;
-        const st = TODAY >= he ? 'past' : TODAY >= hs ? 'now' : 'future';
-        hist.push({ idx, v: v.v, half, type, guess: hit.includes('?'), hs, he, st });
+        const st = NOW >= heAt ? 'past' : NOW >= hsAt ? 'now' : 'future';
+        hist.push({ idx, v: v.v, half, type, guess: hit.includes('?'), hs, he, sw, swH, st });
       });
     });
   });
@@ -837,7 +856,7 @@ function calcRerun(gameData, q, gameName) {
     // 등장 간격(버전 수): 같은 버전 안 중복은 제외
     const idxs = [...new Set(done.map(h => h.idx))];
     const gaps = idxs.slice(1).map((x, i) => x - idxs[i]);
-    const curIdx = gameData.reduce((m, v, i) => (pd(v.s) && pd(v.s) <= TODAY ? i : m), -1);
+    const curIdx = curVerIdx(gameData);
     return {
       type: 'found', name: exact, hist, now, next, last,
       rerunCount: done.filter(h => h.type === '복각').length,
@@ -900,7 +919,7 @@ function renderPool(res, gameName) {
 
 const RK_N = 10;   // 복각 순위 표시 인원
 const AW_TROPHY = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M7 3h10v2h3v3a4 4 0 0 1-4 4h-.3A5 5 0 0 1 13 14.9V18h3v3H8v-3h3v-3.1A5 5 0 0 1 8.3 12H8a4 4 0 0 1-4-4V5h3V3zm0 4H6v1a2 2 0 0 0 1 1.7V7zm11 0v2.7A2 2 0 0 0 18 8V7h-1z"/></svg>';
-const curVerIdx = gameData => gameData.reduce((m, v, i) => (pd(v.s) && pd(v.s) <= TODAY ? i : m), -1);
+const curVerIdx = gameData => gameData.reduce((m, v, i) => (pd(v.s) && atKST(pd(v.s), SWITCH[v.g].ver) <= NOW ? i : m), -1);
 
 const daysGap = (a, b) => Math.max(0, Math.floor((b - a) / 86400000));
 
@@ -918,7 +937,7 @@ function gapRecord(hist, curIdx) {
   };
   pts.slice(1).forEach((p, i) => put(pts[i].last, p.first, p.first.idx - pts[i].last.idx));
   const last = pts[pts.length - 1];
-  if (last && !done.some(h => h.st === 'now') && TODAY > last.last.he) put(last.last, null, curIdx - last.last.idx);
+  if (last && !done.some(h => h.st === 'now') && TODAY >= last.last.he) put(last.last, null, curIdx - last.last.idx);
   return rec;
 }
 
@@ -985,7 +1004,7 @@ function renderResult(res, gameName) {
   let status, sub = [], tone = c.a;
   if (res.now) {
     status = `지금 픽업 중!`;
-    sub.push(`${vh(res.now)} ${res.now.type} · 종료까지 ${dLeft(res.now.he)}일 (${fmt(res.now.he)})`);
+    sub.push(`${vh(res.now)} ${res.now.type} · ${cdText(res.now.sw, res.now.swH)} (${fmt(res.now.he)})`);
   } else if (res.next) {
     const kind = res.next.type === '신규' ? '첫 픽업' : '복각';
     status = res.next.guess ? `${res.next.v}버전 ${kind} 예상` : `${res.next.v}버전 ${kind} 확정`;
@@ -1301,9 +1320,8 @@ function revPickups(game, m) {
   const ms = new Date(y, mo - 1, 1), me = new Date(y, mo, 1);
   const out = [];
   vs.forEach(v => {
-    const s = pd(v.s), e = pd(v.e);
-    if (!s || !e) return;
-    const mid = addDays(s, 21);
+    if (!pd(v.s) || !pd(v.e)) return;
+    const { s, mid, e } = spans(v);
     [['전반', s, mid, v.fn, v.fr], ['후반', mid, e, v.hn, v.hr]].forEach(([h, hs, he, n, r]) => {
       const os = hs > ms ? hs : ms, oe = he < me ? he : me;
       const days = Math.round((oe - os) / 86400000);
