@@ -129,6 +129,7 @@
   .ph-countdown { font-size: 12px; color: var(--text3); }
   .ph-countdown.active { color: var(--ga); }
   .ph-tags { display: flex; flex-wrap: wrap; gap: 5px; }
+  .ph-tags.is-over { opacity: 0.35; filter: grayscale(0.8); }  /* 진행 중 버전의 끝난 전반 */
 
   .tag-n { font-size: 12px; padding: 3px 10px; border-radius: 5px; background: var(--gb); color: var(--gp); font-weight: 500; }
   .tag-r { font-size: 12px; padding: 3px 10px; border-radius: 5px; background: var(--bg3); color: var(--text2); }
@@ -675,14 +676,14 @@ function ptTile(n, g, rerun, size) {
 function nt(arr, g, size = PT_MAIN) { return arr.map(n => ptTile(n, g, false, size)).join(''); }
 function rt(arr, g, size = PT_MAIN) { return arr.map(n => ptTile(n, g, true, size)).join(''); }
 
-function phSection(g, title, isActive, countdown, fnA, frA) {
+function phSection(g, title, isActive, countdown, fnA, frA, isOver) {
   const hasChars = fnA.length || frA.length;
   return `<div class="ph-section">
     <div class="ph-head">
       <span class="ph-title${isActive ? ' active' : ''}">${title}</span>
       ${countdown ? `<span class="ph-countdown${isActive ? ' active' : ''}">${countdown}</span>` : ''}
     </div>
-    <div class="ph-tags">${hasChars ? (nt(fnA, g) + rt(frA, g)) : '<span class="tag-empty">정보 없음</span>'}</div>
+    <div class="ph-tags${isOver ? ' is-over' : ''}">${hasChars ? (nt(fnA, g) + rt(frA, g)) : '<span class="tag-empty">정보 없음</span>'}</div>
   </div>`;
 }
 
@@ -691,7 +692,8 @@ function renderVersionCard(gameName, v, showNext, nxt) {
   const info = getPhase(v);
   const s = pd(v.s), e = pd(v.e), t = info.t;
   const fnA = sp(v.fn), frA = sp(v.fr), hnA = sp(v.hn), hrA = sp(v.hr);
-  const f1cd = info.st === 'current' && info.half === '전반' ? cdText(t.mid, t.w.half) : '';
+  const over1 = info.half === '후반';   // 진행 중인데 전반은 끝남
+  const f1cd = over1 ? '종료' : info.half === '전반' ? cdText(t.mid, t.w.half) : '';
   const f2cd = info.st === 'current' && info.half === '후반' ? cdText(t.next, t.w.ver) : '';
 
   let nxtHtml = '';
@@ -713,7 +715,7 @@ function renderVersionCard(gameName, v, showNext, nxt) {
       <button class="vc-all-btn" onclick="sw('${gameName}')">전체 버전 보기</button>
     </div>
     <p class="vc-dates">(${fmt(s)} – ${fmt(e)})</p>
-    ${phSection(gameName, '전반', info.half === '전반', f1cd, fnA, frA)}
+    ${phSection(gameName, '전반', info.half === '전반', f1cd, fnA, frA, over1)}
     <div class="card-divider"></div>
     ${phSection(gameName, '후반', info.half === '후반', f2cd, hnA, hrA)}
     ${v.memo ? `<div style="margin-top:10px;"><span class="tag-memo">${v.memo}</span></div>` : ''}
@@ -739,8 +741,8 @@ function tlCard(v, gameName) {
   let ch = '';
   if (isCur || hasAny) {
     ch = `<div style="margin-top:8px;">
-      <p class="tl-ph-title${isCur && info.half === '전반' ? ' active' : ' dim'}">전반</p>
-      <div class="ph-tags" style="margin-bottom:2px;">
+      <p class="tl-ph-title${isCur && info.half === '전반' ? ' active' : ' dim'}">전반${info.half === '후반' ? ' · 종료' : ''}</p>
+      <div class="ph-tags${info.half === '후반' ? ' is-over' : ''}" style="margin-bottom:2px;">
         ${fnA.length || frA.length ? (nt(fnA, gameName, PT_TL()) + rt(frA, gameName, PT_TL())) : '<span class="tag-empty">-</span>'}
         ${f1cd ? `<span style="font-size:12px;color:${c.a};margin-left:4px;">${f1cd}</span>` : ''}
       </div>
