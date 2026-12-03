@@ -184,17 +184,11 @@
   .ph-tags { gap: 10px 8px !important; }
   .pt-tile { position: relative; display: inline-flex; flex-direction: column; align-items: center; gap: 4px; cursor: default; vertical-align: top; }
   .pt-tile .pt-tip-img { border-radius: 9px; }
-  .pt-tile.is-new .pt-tip-img { box-shadow: 0 0 0 2px var(--ga, #888); }
-  .pt-tile.is-rerun .pt-tip-img { box-shadow: 0 0 0 1px var(--border2); }
-  .pt-tile.is-guess .pt-tip-img { box-shadow: none; outline: 1.5px dashed var(--ga, #888); outline-offset: 1px; opacity: 0.7; }
+  .pt-tile .pt-tip-img { box-shadow: 0 0 0 1px var(--border2); }
   .pt-tile-badge { position: absolute; left: 3px; top: 3px; font-size: 9px; font-weight: 700; padding: 1px 5px; border-radius: 4px; background: rgba(28,28,32,0.82); color: #fff; }
+  .pt-tile-badge.is-new { background: #e5383b; }  /* 게임과 무관하게 같은 색 */
   .pt-tile-name { font-size: 11px; font-weight: 600; color: var(--text); text-align: center; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .pt-tile.is-rerun .pt-tile-name { color: var(--text2); font-weight: 500; }
-  .legend-chip { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--text2); }
-  .legend-chip i { display: inline-block; width: 14px; height: 14px; border-radius: 4px; background: var(--bg3); font-style: normal; }
-  .legend-chip .lg-new { box-shadow: 0 0 0 2px #888; }
-  .legend-chip .lg-re { width: auto; height: auto; font-size: 9px; font-weight: 700; padding: 1px 4px; background: rgba(28,28,32,0.82); color: #fff; }
-  .legend-chip .lg-guess { outline: 1.5px dashed #888; outline-offset: 1px; }
 
   /* ── 글로벌 매출 ── */
   .rev-table { width: 100%; border-collapse: collapse; font-size: 13px; }
@@ -362,9 +356,6 @@
   .tl-ph-title { font-size: 13px; font-weight: 600; margin: 9px 0 5px; }
   .tl-ph-title.active { color: var(--ga); }
   .tl-ph-title.dim    { color: var(--text2); }
-
-  /* ── 범례 ── */
-  .legend { display: flex; gap: 8px; align-items: center; margin-top: 16px; flex-wrap: wrap; }
 
   /* ── 에러 ── */
   .error-box { background: var(--bg); border: 0.5px solid var(--border2); border-radius: var(--radius-lg); padding: 40px; text-align: center; color: var(--text2); font-size: 14px; }
@@ -664,13 +655,12 @@ function portraitWithAttrs(g, n, size) {
 
 
 // ── 렌더 헬퍼 ─────────────────────────────────────────
-// 버전 카드·전체 버전 타임라인용 초상화 타일. 신규 = 게임색 테두리, 복각 = '복각' 배지, ? = 추측(점선·흐리게)
+// 버전 카드·전체 버전 타임라인용 초상화 타일. 좌상단 배지 NEW(신규) / 복각. 추측(?)은 이름에만 남김
 // 크기: 메인 카드 88px(한 줄 3개), 전체 버전 타임라인 PC 128px(한 줄 7개) / 모바일 80px(한 줄 3개)
 const PT_MAIN = 88, PT_TL = () => window.innerWidth < 600 ? 80 : 128;
 function ptTile(n, g, rerun, size) {
-  const guess = n.includes('?');
-  return `<span class="pt-tile${rerun ? ' is-rerun' : ' is-new'}${guess ? ' is-guess' : ''}" title="${n}">
-    ${portraitWithAttrs(g, n, size)}${rerun ? '<span class="pt-tile-badge">복각</span>' : ''}
+  return `<span class="pt-tile${rerun ? ' is-rerun' : ' is-new'}" title="${n}">
+    ${portraitWithAttrs(g, n, size)}<span class="pt-tile-badge${rerun ? '' : ' is-new'}">${rerun ? '복각' : 'NEW'}</span>
     <span class="pt-tile-name" style="max-width:${size}px;">${n}</span></span>`;
 }
 function nt(arr, g, size = PT_MAIN) { return arr.map(n => ptTile(n, g, false, size)).join(''); }
@@ -1111,12 +1101,6 @@ function renderMain() {
     </div>
     <p class="section-label">오늘(${dateStr}) 기준 진행 중인 버전</p>
     <div class="main-grid">${cards}</div>
-    <div class="legend">
-      <span style="font-size:11px;color:var(--text3);">구분 —</span>
-      <span class="legend-chip"><i class="lg-new"></i>신규 (테두리)</span>
-      <span class="legend-chip"><i class="lg-re">복각</i>복각 (배지)</span>
-      <span class="legend-chip"><i class="lg-guess"></i>추측 (점선)</span>
-    </div>
     <div id="tools" style="margin-top:28px;">${renderTools()}</div>`;
 }
 
