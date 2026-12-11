@@ -785,10 +785,7 @@ function allChars(gameData) {
       sp(v[k]).forEach(name => {
         const key = charKey(name);
         if (!key) return;
-        const isRerun = k === 'fr' || k === 'hr';
-        const info = { idx, v: v.v, s: v.s, e: v.e, half };
-        if (!map[key]) map[key] = { last: info, rerunCount: isRerun ? 1 : 0 };
-        else { map[key].last = info; if (isRerun) map[key].rerunCount++; }
+        map[key] = { last: { idx, v: v.v, s: v.s, e: v.e, half } };
       });
     };
     proc('fn', '전반'); proc('hn', '후반');
@@ -815,6 +812,9 @@ function rerunHistory(gameData, key) {
   });
   return hist;
 }
+
+// 등장 횟수는 버전 단위: 전·후반 양쪽에 걸친 픽업(예: 스타레일 4.7 아하, 명조 4.0 루시)도 1회
+const verCount = (hist, type) => new Set(hist.filter(h => h.type === type).map(h => h.idx)).size;
 
 // 다음 복각 추정: 마지막 픽업 후 minGap 버전 이상 지난, 복각 라인업이 아직 비어 있는 첫 미래 버전
 function estimateRerun(gameData, lastIdx, gameName) {
@@ -851,7 +851,7 @@ function calcRerun(gameData, q, gameName) {
     const curIdx = curVerIdx(gameData);
     return {
       type: 'found', name: exact, hist, now, next, last,
-      rerunCount: done.filter(h => h.type === '복각').length,
+      rerunCount: verCount(done, '복각'),
       avgGap: gaps.length ? gaps.reduce((a, b) => a + b, 0) / gaps.length : null,
       waitVers: last ? curIdx - last.idx : 0,
       daysSince: last ? Math.max(0, Math.floor((TODAY - last.he) / 86400000)) : 0,
@@ -948,7 +948,7 @@ function rerunRanks(gameData, gameName) {
     const past = hist.filter(h => h.st === 'past'), last = past[past.length - 1];
     const now = hist.some(h => h.st === 'now'), next = hist.find(h => h.st === 'future');
     return { name: k, last, now, next, rec: gapRecord(hist, curIdx),
-      reruns: hist.filter(h => h.st !== 'future' && h.type === '복각').length,
+      reruns: verCount(hist.filter(h => h.st !== 'future'), '복각'),
       wait: last ? curIdx - last.idx : 0, waitDays: last ? daysGap(last.he, TODAY) : 0 };
   }).filter(r => r.last || r.now);
   // 동률은 같은 순위. RK_N명까지 보여주고 RK_N위 안 동률이 더 있으면 more. all = 전체 순위(어워즈용)
