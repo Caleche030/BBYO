@@ -98,6 +98,8 @@
     grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
     gap: 14px;
   }
+  /* 게임 4개부터는 두 줄로(한 줄 4칸이면 카드가 좁아 타일이 2개씩 끊긴다) */
+  @media (min-width: 700px) { .main-grid.is-2col { grid-template-columns: repeat(2, 1fr); } }
   .section-label {
     font-size: 15px;
     font-weight: 600;
@@ -364,6 +366,9 @@
     main { padding: 20px 16px; }
     header { padding: 0 16px; }
     .site-title { display: none; }
+    .tabs { width: 100%; justify-content: space-between; }
+    .tab-btn { padding: 18px 3px; font-size: 13px; }   /* 탭 5개가 375px에 다 보이게 */
+    .tab-btn .tab-icon { margin-right: 3px; }
     .tool-tab { padding: 8px 12px; font-size: 13px; }
     .tool-panel { padding: 16px; }
   }
@@ -488,10 +493,11 @@ const GAME_CONFIG = {
   '원신':     { id:'genshin',   a:'#0D9488', b:'#F0FDFA', m:'#5EEAD4', p:'#115E59', icon:'icon-genshin.png' },
   '명조':     { id:'wuwa',      a:'#38362A', b:'#F5F3E4', m:'#B0A818', p:'#141208', icon:'icon-wuwa.png' },
   '스타레일': { id:'starrail',  a:'#1B3A6B', b:'#EEF2FC', m:'#C8A020', p:'#0C1C3D', icon:'icon-starrail.png' },
+  '실버팰리스': { id:'silverpalace', a:'#A32638', b:'#FDF1F2', m:'#EFA0AA', p:'#5E1220', icon:'icon-silverpalace.png' },
 };
-const GAME_ORDER = ['원신', '스타레일', '명조'];
+const GAME_ORDER = ['원신', '스타레일', '명조', '실버팰리스'];
 // 시트 A열 표기 → 화면 표기
-const SHEET_GAME_ALIAS = { '붕스': '스타레일' };
+const SHEET_GAME_ALIAS = { '붕스': '스타레일', '실버 팰리스': '실버팰리스' };
 
 // 복각 계산 특수 처리 캐릭터
 // 아래 캐릭터는 복각 대상이 아니다. 검색하면 해당 목록 전체를 초상화로 보여주고, 복각 순위에서도 뺀다.
@@ -519,12 +525,16 @@ const SPECIAL_CHARS = {
     standard: ['카카루', '앙코', '감심', '능양', '벨리나'],
     free: ['방랑자·기류'],   // 무료 지급(픽업 배너 아님) → 복각 순위에서 제외
   },
+  '실버팰리스': {
+    standard: ['렉스', '그라티아', '틴슬리', '신시아 2세', '모르가네'],
+  },
 };
 
 const REGION_MAP = {
   genshin:  { '1':'몬드 & 리월', '2':'이나즈마', '3':'수메르', '4':'폰타인', '5':'나타', '6':'노드크라이', '7':'스네즈나야' },
   starrail: { '1':'우주 정거장 · 야릴로Ⅵ · 선주 나부', '2':'페나코니 · 선주 나부', '3':'엠포리어스 · 페나코니', '4':'이상 낙원', '5':'종말' },
   wuwa:     { '1':'금주 · 검은 해안', '2':'리나시타', '3':'라하이로이', '3.5':'몽주', '4':'신 연방' },
+  silverpalace: { '1':'실버니아' },
 };
 
 // 픽업이 실제로 바뀌는 시각(한국시간)과 시작일 → 후반 시작일 간격(일). 시트 '후반 시작일' 칸에 날짜가 있으면 그 날짜 우선
@@ -532,6 +542,7 @@ const SWITCH = {
   '원신':     { ver: 12, half: 19, gap: 20 },
   '스타레일': { ver: 12, half: 13, gap: 21 },
   '명조':     { ver: 12, half: 11, gap: 21 },
+  '실버팰리스': { ver: 12, half: 13, gap: 21 },
 };
 
 // ── 유틸 ──────────────────────────────────────────────
@@ -958,7 +969,7 @@ function rerunRanks(gameData, gameName) {
     return { all: ranked, list: ranked.slice(0, RK_N), more: ranked.filter(r => r.rank <= RK_N).length - Math.min(RK_N, ranked.length) };
   };
   const waiting = rows.filter(r => !r.now && r.waitDays > 0).sort((a, b) => b.waitDays - a.waitDays);
-  const most = [...rows].sort((a, b) => b.reruns - a.reruns || (b.last?.idx ?? 0) - (a.last?.idx ?? 0));
+  const most = rows.filter(r => r.reruns).sort((a, b) => b.reruns - a.reruns || (b.last?.idx ?? 0) - (a.last?.idx ?? 0));
   const record = rows.filter(r => r.rec).sort((a, b) => b.rec.days - a.rec.days);
   return { waiting: top(waiting, r => r.waitDays), most: top(most, r => r.reruns), record: top(record, r => r.rec.days) };
 }
@@ -1079,6 +1090,7 @@ function renderMain() {
       if (!cur) return '';
       return renderVersionCard(name, cur, true, vs[ci+1]);
     }).join('');
+  const cardCnt = cards.split('class="vcard"').length - 1;
   const labels = GAME_ORDER.filter(n => GAMES[n]).map(name => {
     const c = GAME_CONFIG[name];
     return `<div class="sc-label-cell" style="color:${c.a};">${name}</div>`;
@@ -1100,7 +1112,7 @@ function renderMain() {
       </div>
     </div>
     <p class="section-label">오늘(${dateStr}) 기준 진행 중인 버전</p>
-    <div class="main-grid">${cards}</div>
+    <div class="main-grid${cardCnt > 3 ? ' is-2col' : ''}">${cards}</div>
     <div id="tools" style="margin-top:28px;">${renderTools()}</div>`;
 }
 
