@@ -577,11 +577,36 @@ function dLeft(d) { return Math.max(0, Math.ceil((d - TODAY) / 86400000)); }
 function sp(s) { return s ? s.split(/[\/,]/).map(n => n.trim()).filter(Boolean) : []; }
 
 const atKST = (d, h) => new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), h - 9));
-// 버전의 날짜(s·mid·e, next = 종료일 다음 날)와 실제 교체 시각(sAt·midAt·eAt). 종료일 당일도 진행 중
+// 버전의 픽업 구간 [{ h: 이름, n: 신규, r: 복각 }]. 보통 전반·후반 둘.
+// 후반 칸에 '(중반) A / B / (후반) C'처럼 적힌 3배너 버전은 전반·중반·후반 셋(표시는 다음 표시가 나올 때까지 이어진다)
+function halves(v) {
+  const two = [{ h: '전반', n: sp(v.fn), r: sp(v.fr) }, { h: '후반', n: sp(v.hn), r: sp(v.hr) }];
+  if (!/\(중반\)/.test(v.hn + v.hr)) return two;
+  const mid = { h: '중반', n: [], r: [] }, end = { h: '후반', n: [], r: [] };
+  ['n', 'r'].forEach(k => {
+    let to = end;
+    two[1][k].forEach(x => {
+      const m = x.match(/^\((중반|후반)\)\s*/);
+      if (m) to = m[1] === '중반' ? mid : end;
+      to[k].push(m ? x.slice(m[0].length) : x);
+    });
+  });
+  return [two[0], mid, end];
+}
+// 버전의 날짜(s·e, next = 종료일 다음 날), 실제 교체 시각(sAt·eAt), 구간별 날짜(ps). 종료일 당일도 진행 중
+// ps: halves + hs·he(시작·끝 날짜), sAt·eAt(실제 시각), sw·swH(다음으로 바뀌는 날·시각)
+// 둘째 구간부터는 앞 구간 시작 + gap일. 시트 '후반 시작일'에 날짜가 있으면 우선(3배너는 쉼표로 두 날짜)
 function spans(v) {
-  const s = pd(v.s), e = pd(v.e), w = SWITCH[v.g];
-  const mid = pd(v.h) || addDays(s, w.gap), next = addDays(e, 1);
-  return { s, e, mid, next, w, sAt: atKST(s, w.ver), midAt: atKST(mid, w.half), eAt: atKST(next, w.ver) };
+  const s = pd(v.s), e = pd(v.e), w = SWITCH[v.g], next = addDays(e, 1), given = v.h.split(',').map(pd);
+  const ps = halves(v), st = [s];
+  for (let i = 1; i < ps.length; i++) st.push(given[i - 1] || addDays(st[i - 1], w.gap));
+  ps.forEach((p, i) => {
+    const last = i === ps.length - 1;
+    p.hs = st[i]; p.he = last ? e : st[i + 1];
+    p.sw = last ? next : st[i + 1]; p.swH = last ? w.ver : w.half;
+    p.sAt = atKST(p.hs, i ? w.half : w.ver); p.eAt = atKST(p.sw, p.swH);
+  });
+  return { s, e, next, w, ps, sAt: ps[0].sAt, eAt: atKST(next, w.ver) };
 }
 // 교체일 d, 교체 시각 h
 const cdText = (d, h) => dLeft(d) > 0 ? `종료까지 ${dLeft(d)}일` : `오늘 ${h}시 교체`;
@@ -591,7 +616,7 @@ function getPhase(v) {
   const t = spans(v);
   if (NOW < t.sAt) return { st: 'future', t };
   if (NOW >= t.eAt) return { st: 'past', t };
-  return { st: 'current', half: NOW < t.midAt ? '전반' : '후반', t };
+  return { st: 'current', pi: t.ps.filter(p => NOW >= p.sAt).length - 1, t };   // pi = 진행 중인 구간 번호
 }
 
 // ── CSV 파싱 ──────────────────────────────────────────
@@ -641,7 +666,7 @@ function buildGameData(rows) {
       fn: fn || '', fr: fr || '',
       hn: hn || '', hr: hr || '',
       memo: memo || '',
-      h: h || ''          // 후반 시작일(비우면 SWITCH.gap)
+      h: h || ''          // 후반 시작일(비우면 SWITCH.gap. 3배너는 '중반, 후반' 두 날짜)
     });
   });
   return games;
@@ -707,22 +732,18 @@ function phSection(g, title, isActive, countdown, fnA, frA, isOver) {
 function renderVersionCard(gameName, v, showNext, nxt) {
   const c = GAME_CONFIG[gameName];
   const info = getPhase(v);
-  const s = pd(v.s), e = pd(v.e), t = info.t;
-  const fnA = sp(v.fn), frA = sp(v.fr), hnA = sp(v.hn), hrA = sp(v.hr);
-  const over1 = info.half === '후반';   // 진행 중인데 전반은 끝남
-  const f1cd = over1 ? '종료' : info.half === '전반' ? cdText(t.mid, t.w.half) : '';
-  const f2cd = info.st === 'current' && info.half === '후반' ? cdText(t.next, t.w.ver) : '';
+  const s = pd(v.s), e = pd(v.e);
+  const body = (info.t ? info.t.ps : halves(v)).map((p, i) =>   // i < pi = 진행 중 버전에서 이미 끝난 구간
+    phSection(gameName, p.h, i === info.pi, i < info.pi ? '종료' : i === info.pi ? cdText(p.sw, p.swH) : '', p.n, p.r, i < info.pi)
+  ).join('<div class="card-divider"></div>');
 
   let nxtHtml = '';
   if (showNext && nxt) {
     const ns = pd(nxt.s), ne = pd(nxt.e);
-    const nfn = sp(nxt.fn), nfr = sp(nxt.fr), nhn = sp(nxt.hn), nhr = sp(nxt.hr);
-    const nhF = nfn.length || nfr.length, nhB = nhn.length || nhr.length;
     nxtHtml = `<div class="card-divider"></div>
       <p class="next-lbl">다음 버전</p>
       <p style="margin-bottom:8px;"><span class="next-ver">${nxt.v}버전</span><span class="next-dates">(${fmt(ns)} – ${fmt(ne)})</span></p>
-      ${nhF ? phSection(gameName, '전반', false, '', nfn, nfr) : ''}
-      ${nhB ? phSection(gameName, '후반', false, '', nhn, nhr) : ''}`;
+      ${halves(nxt).filter(p => p.n.length || p.r.length).map(p => phSection(gameName, p.h, false, '', p.n, p.r)).join('')}`;
   }
 
   return `<div class="vcard" style="--ga:${c.a};--gb:${c.b};--gm:${c.m};--gp:${c.p};">
@@ -732,9 +753,7 @@ function renderVersionCard(gameName, v, showNext, nxt) {
       <button class="vc-all-btn" onclick="sw('${gameName}')">전체 버전 보기</button>
     </div>
     <p class="vc-dates">(${fmt(s)} – ${fmt(e)})</p>
-    ${phSection(gameName, '전반', info.half === '전반', f1cd, fnA, frA, over1)}
-    <div class="card-divider"></div>
-    ${phSection(gameName, '후반', info.half === '후반', f2cd, hnA, hrA)}
+    ${body}
     ${v.memo ? `<div class="memo-row" style="margin-top:10px;">${memoTags(v.memo)}</div>` : ''}
     ${nxtHtml}
   </div>`;
@@ -744,30 +763,21 @@ function tlCard(v, gameName) {
   const c = GAME_CONFIG[gameName];
   const info = getPhase(v);
   const isCur = info.st === 'current', isFut = info.st === 'future', isPast = info.st === 'past';
-  const s = pd(v.s), e = pd(v.e), t = info.t;
-  const fnA = sp(v.fn), frA = sp(v.fr), hnA = sp(v.hn), hrA = sp(v.hr);
-  const hasAny = fnA.length || frA.length || hnA.length || hrA.length;
+  const s = pd(v.s), e = pd(v.e), ps = info.t ? info.t.ps : halves(v);
+  const hasAny = ps.some(p => p.n.length || p.r.length);
   const dotSz = isCur ? 16 : 10;
   const dotBg = isCur ? c.a : (isFut ? '#fff' : '#ccc');
   const dotBrd = isCur ? 'none' : `1.5px solid ${isFut ? c.m : '#ccc'}`;
   const verClr = isCur ? c.a : (isPast ? 'var(--text2)' : 'var(--text)');
 
-  const f1cd = isCur && info.half === '전반' ? cdText(t.mid, t.w.half) : '';
-  const f2cd = isCur && info.half === '후반' ? cdText(t.next, t.w.ver) : '';
-
   let ch = '';
   if (isCur || hasAny) {
-    ch = `<div style="margin-top:8px;">
-      <p class="tl-ph-title${isCur && info.half === '전반' ? ' active' : ' dim'}">전반${info.half === '후반' ? ' · 종료' : ''}</p>
-      <div class="ph-tags${info.half === '후반' ? ' is-over' : ''}" style="margin-bottom:2px;">
-        ${fnA.length || frA.length ? (nt(fnA, gameName, PT_TL()) + rt(frA, gameName, PT_TL())) : '<span class="tag-empty">-</span>'}
-        ${f1cd ? `<span style="font-size:12px;color:${c.a};margin-left:4px;">${f1cd}</span>` : ''}
-      </div>
-      <p class="tl-ph-title${isCur && info.half === '후반' ? ' active' : ' dim'}" style="margin-top:8px;">후반</p>
-      <div class="ph-tags">
-        ${hnA.length || hrA.length ? (nt(hnA, gameName, PT_TL()) + rt(hrA, gameName, PT_TL())) : '<span class="tag-empty">-</span>'}
-        ${f2cd ? `<span style="font-size:12px;color:${c.a};margin-left:4px;">${f2cd}</span>` : ''}
-      </div>
+    ch = `<div style="margin-top:8px;">${ps.map((p, i) => `
+      <p class="tl-ph-title${i === info.pi ? ' active' : ' dim'}"${i ? ' style="margin-top:8px;"' : ''}>${p.h}${i < info.pi ? ' · 종료' : ''}</p>
+      <div class="ph-tags${i < info.pi ? ' is-over' : ''}">
+        ${p.n.length || p.r.length ? (nt(p.n, gameName, PT_TL()) + rt(p.r, gameName, PT_TL())) : '<span class="tag-empty">-</span>'}
+        ${i === info.pi ? `<span style="font-size:12px;color:${c.a};margin-left:4px;">${cdText(p.sw, p.swH)}</span>` : ''}
+      </div>`).join('')}
     </div>`;
   }
 
@@ -808,32 +818,31 @@ function charKey(n) {
 function allChars(gameData) {
   const map = {};
   gameData.forEach((v, idx) => {
-    const proc = (k, half) => {
-      sp(v[k]).forEach(name => {
+    const proc = (names, half) => {
+      names.forEach(name => {
         const key = charKey(name);
         if (!key) return;
         map[key] = { last: { idx, v: v.v, s: v.s, e: v.e, half } };
       });
     };
-    proc('fn', '전반'); proc('hn', '후반');
-    proc('fr', '전반'); proc('hr', '후반');
+    const ps = halves(v);
+    ps.forEach(p => proc(p.n, p.h));
+    ps.forEach(p => proc(p.r, p.h));
   });
   return map;
 }
 
-// 캐릭터의 전체 등장 이력 (버전 전반/후반 단위). st: past / now / future, guess: 시트에 ? 로 적힌 추측
+// 캐릭터의 전체 등장 이력 (버전 구간 단위: 전반/중반/후반). st: past / now / future, guess: 시트에 ? 로 적힌 추측
 function rerunHistory(gameData, key) {
   const hist = [];
   gameData.forEach((v, idx) => {
     if (!pd(v.s) || !pd(v.e)) return;
-    const t = spans(v);
-    [['전반', t.s, t.mid, t.sAt, t.midAt, t.mid, t.w.half, v.fn, v.fr],
-     ['후반', t.mid, t.e, t.midAt, t.eAt, t.next, t.w.ver, v.hn, v.hr]].forEach(([half, hs, he, hsAt, heAt, sw, swH, fn, fr]) => {
-      [['신규', fn], ['복각', fr]].forEach(([type, col]) => {
-        const hit = sp(col).find(n => charKey(n) === key);
+    spans(v).ps.forEach(p => {
+      [['신규', p.n], ['복각', p.r]].forEach(([type, names]) => {
+        const hit = names.find(n => charKey(n) === key);
         if (!hit) return;
-        const st = NOW >= heAt ? 'past' : NOW >= hsAt ? 'now' : 'future';
-        hist.push({ idx, v: v.v, half, type, guess: hit.includes('?'), hs, he, sw, swH, st });
+        const st = NOW >= p.eAt ? 'past' : NOW >= p.sAt ? 'now' : 'future';
+        hist.push({ idx, v: v.v, half: p.h, type, guess: hit.includes('?'), hs: p.hs, he: p.he, sw: p.sw, swH: p.swH, st });
       });
     });
   });
@@ -1337,11 +1346,10 @@ function revPickups(game, m) {
   const out = [];
   vs.forEach(v => {
     if (!pd(v.s) || !pd(v.e)) return;
-    const { s, mid, e } = spans(v);
-    [['전반', s, mid, v.fn, v.fr], ['후반', mid, e, v.hn, v.hr]].forEach(([h, hs, he, n, r]) => {
+    spans(v).ps.forEach(({ h, hs, he, n, r }) => {
       const os = hs > ms ? hs : ms, oe = he < me ? he : me;
       const days = Math.round((oe - os) / 86400000);
-      if (days > 0) out.push({ ver: v.v, h, hs, he, days, n: sp(n), r: sp(r) });
+      if (days > 0) out.push({ ver: v.v, h, hs, he, days, n, r });
     });
   });
   return out;
@@ -2014,17 +2022,14 @@ function initScrubTooltip() {
     const v = (GAMES[name] || [])[idx];
     if (!v) return;
     const c = GAME_CONFIG[name];
-    const fnA = sp(v.fn), frA = sp(v.fr), hnA = sp(v.hn), hrA = sp(v.hr);
     const tagN = arr => arr.map(n => `<span class="pt-chip" style="background:${c.b};color:${c.p};font-weight:500;">${portraitBox(name, n, 18)}${n}</span>`).join('');
     const tagR = arr => arr.map(n => `<span class="pt-chip" style="background:var(--bg3);color:var(--text2);">${portraitBox(name, n, 18)}${n}</span>`).join('');
     const half = (na, ra) => (na.length || ra.length) ? tagN(na) + tagR(ra) : `<span style="font-size:10px;color:var(--text3);">정보 없음</span>`;
     tip.innerHTML = `
       <div style="font-size:10px;color:${c.a};font-weight:700;margin-bottom:3px;">${name} ${v.v}버전</div>
       <div style="font-size:10px;color:var(--text3);margin-bottom:8px;">${v.s} ~ ${v.e}</div>
-      <div style="font-size:10px;font-weight:600;color:var(--text2);margin-bottom:3px;">전반</div>
-      <div style="display:flex;flex-wrap:wrap;gap:3px;margin-bottom:7px;">${half(fnA, frA)}</div>
-      <div style="font-size:10px;font-weight:600;color:var(--text2);margin-bottom:3px;">후반</div>
-      <div style="display:flex;flex-wrap:wrap;gap:3px;">${half(hnA, hrA)}</div>
+      ${halves(v).map((p, i) => `<div style="font-size:10px;font-weight:600;color:var(--text2);margin:${i ? 7 : 0}px 0 3px;">${p.h}</div>
+      <div style="display:flex;flex-wrap:wrap;gap:3px;">${half(p.n, p.r)}</div>`).join('')}
       ${v.memo ? `<div style="margin-top:6px;padding-top:6px;border-top:0.5px solid var(--border);font-size:10px;color:var(--text2);">${v.memo}</div>` : ''}`;
     const tipW = 200, tipH = tip.offsetHeight;
     const vw = window.innerWidth, vh = window.innerHeight;
