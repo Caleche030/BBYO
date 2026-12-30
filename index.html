@@ -642,7 +642,7 @@ function portraitKey(x) {  // build_portraits.py 의 norm() 과 같게 유지
 }
 function portraitInfo(game, name) { return ((PORTRAITS[game] || {}).chars || {})[portraitKey(name)] || null; }
 function portraitAttr(game, key) { return key ? ((PORTRAITS[game] || {}).attrs || {})[key] || null : null; }
-const PT_WLABEL = { '원신': '무기', '스타레일': '운명의 길', '명조': '무기' };
+const PT_WLABEL = { '원신': '무기', '스타레일': '운명의 길', '명조': '무기', '실버팰리스': '클래스' };
 function portraitBox(game, name, size) {
   const p = portraitInfo(game, name);
   const st = `width:${size}px;height:${size}px;font-size:${Math.round(size * 0.45)}px;border-radius:${size < 30 ? 4 : 8}px;`;
