@@ -98,8 +98,20 @@
     grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
     gap: 14px;
   }
-  /* 게임 4개부터는 두 줄로(한 줄 4칸이면 카드가 좁아 타일이 2개씩 끊긴다) */
-  @media (min-width: 700px) { .main-grid.is-2col { grid-template-columns: repeat(2, 1fr); } }
+  /* 게임 4개: 700px부터 2×2, 1100px부터 한 줄 4칸(타일 66px·작은 머리글로 한 줄에 타일 3개 유지) */
+  @media (min-width: 700px) { .main-grid.is-4 { grid-template-columns: repeat(2, 1fr); } }
+  @media (min-width: 1100px) {
+    .main-grid.is-4 { grid-template-columns: repeat(4, 1fr); }
+    .is-4 .vcard { padding: 16px 14px; min-width: 0; }
+    .is-4 .game-icon-lg { width: 44px; height: 44px; border-radius: 10px; }
+    .is-4 .vc-ver { font-size: 18px; white-space: nowrap; }
+    .is-4 .vc-game { white-space: nowrap; }
+    .is-4 .vc-all-btn { font-size: 10px; padding: 4px 8px; }
+    .is-4 .pt-box { width: 66px !important; height: 66px !important; font-size: 28px !important; }
+    .is-4 .pt-attr-ic { width: 20px !important; height: 20px !important; }
+    .is-4 .pt-attr-ic img { width: 14px !important; height: 14px !important; }
+    .is-4 .pt-tile-name { max-width: 66px !important; white-space: normal; word-break: keep-all; overflow-wrap: anywhere; }
+  }
   .section-label {
     font-size: 15px;
     font-weight: 600;
@@ -136,7 +148,7 @@
   .tag-n { font-size: 12px; padding: 3px 10px; border-radius: 5px; background: var(--gb); color: var(--gp); font-weight: 500; }
   .tag-r { font-size: 12px; padding: 3px 10px; border-radius: 5px; background: var(--bg3); color: var(--text2); }
   .tag-empty { font-size: 12px; color: var(--text3); font-style: italic; }
-  .tag-memo { font-size: 11px; padding: 2px 8px; border-radius: 4px; background: var(--bg3); color: var(--text2); border: 0.5px solid var(--border); }
+  .tag-memo { display: inline-block; font-size: 11px; padding: 2px 8px; border-radius: 4px; background: var(--bg3); color: var(--text2); border: 0.5px solid var(--border); }
 
   .card-divider { height: 0.5px; background: var(--border); margin: 14px 0; }
   .next-lbl { font-size: 11px; color: var(--text3); margin-bottom: 5px; text-transform: uppercase; letter-spacing: 0.05em; }
@@ -667,12 +679,12 @@ function portraitWithAttrs(g, n, size) {
 
 // ── 렌더 헬퍼 ─────────────────────────────────────────
 // 버전 카드·전체 버전 타임라인용 초상화 타일. 좌상단 배지 NEW(신규) / 복각. 추측(?)은 이름에만 남김
-// 크기: 메인 카드 88px(한 줄 3개), 전체 버전 타임라인 PC 128px(한 줄 7개) / 모바일 80px(한 줄 3개)
+// 크기: 메인 카드 88px(한 줄 3개, 4칸 배치에서는 CSS가 66px로 줄임), 전체 버전 타임라인 PC 128px(한 줄 7개) / 모바일 80px(한 줄 3개)
 const PT_MAIN = 88, PT_TL = () => window.innerWidth < 600 ? 80 : 128;
 function ptTile(n, g, rerun, size) {
   return `<span class="pt-tile${rerun ? ' is-rerun' : ' is-new'}" title="${n}">
     ${portraitWithAttrs(g, n, size)}<span class="pt-tile-badge${rerun ? '' : ' is-new'}">${rerun ? '복각' : 'NEW'}</span>
-    <span class="pt-tile-name" style="max-width:${size}px;">${n}</span></span>`;
+    <span class="pt-tile-name" style="max-width:${size}px;">${n.replace(/·/g, '·<wbr>')}</span></span>`;
 }
 function nt(arr, g, size = PT_MAIN) { return arr.map(n => ptTile(n, g, false, size)).join(''); }
 function rt(arr, g, size = PT_MAIN) { return arr.map(n => ptTile(n, g, true, size)).join(''); }
@@ -1112,7 +1124,7 @@ function renderMain() {
       </div>
     </div>
     <p class="section-label">오늘(${dateStr}) 기준 진행 중인 버전</p>
-    <div class="main-grid${cardCnt > 3 ? ' is-2col' : ''}">${cards}</div>
+    <div class="main-grid${cardCnt > 3 ? ' is-4' : ''}">${cards}</div>
     <div id="tools" style="margin-top:28px;">${renderTools()}</div>`;
 }
 
